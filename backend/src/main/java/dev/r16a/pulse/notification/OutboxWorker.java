@@ -65,7 +65,7 @@ public class OutboxWorker {
                 .list();
         for (Row row : rows) {
             jdbc.sql("update notification_outbox set next_attempt_at = :until where id = :id")
-                    .param("until", now.plus(LEASE))
+                    .param("until", dev.r16a.pulse.common.db.Sql.ts(now.plus(LEASE)), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                     .param("id", row.id())
                     .update();
         }
@@ -103,7 +103,7 @@ public class OutboxWorker {
                         """)
                 .param("attempts", attempts)
                 .param("error", truncate(reason, 300))
-                .param("next", Instant.now().plus(delay))
+                .param("next", dev.r16a.pulse.common.db.Sql.ts(Instant.now().plus(delay)), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("id", row.id())
                 .update();
     }

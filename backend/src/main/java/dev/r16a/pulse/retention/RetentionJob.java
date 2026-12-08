@@ -103,7 +103,7 @@ public class RetentionJob {
         String sql = "delete from " + table + " where ctid in (select ctid from " + table
                 + " where " + column + " < :before limit " + BATCH + ")";
         while (true) {
-            Integer deleted = transactions.execute(status -> jdbc.sql(sql).param("before", before).update());
+            Integer deleted = transactions.execute(status -> jdbc.sql(sql).param("before", dev.r16a.pulse.common.db.Sql.ts(before), java.sql.Types.TIMESTAMP_WITH_TIMEZONE).update());
             if (deleted == null || deleted == 0) {
                 return;
             }

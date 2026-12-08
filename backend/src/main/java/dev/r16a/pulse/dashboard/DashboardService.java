@@ -204,7 +204,7 @@ public class DashboardService {
                         where monitor_id = :id and bucket >= :from and bucket < :end order by bucket
                         """)
                 .param("id", id)
-                .param("from", from.truncatedTo(ChronoUnit.HOURS))
+                .param("from", dev.r16a.pulse.common.db.Sql.ts(from.truncatedTo(ChronoUnit.HOURS)), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("end", dev.r16a.pulse.common.db.Sql.ts(rollupEnd), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .query((rs, n) -> new SeriesPoint(rs.getTimestamp("bucket").toInstant(), null, null,
                         (Integer) rs.getObject("avg_ms"), (Integer) rs.getObject("p95_ms"),
@@ -287,7 +287,7 @@ public class DashboardService {
                         where monitor_id = :id and bucket >= :from and bucket < :end
                         """)
                 .param("id", monitorId)
-                .param("from", from.truncatedTo(ChronoUnit.HOURS))
+                .param("from", dev.r16a.pulse.common.db.Sql.ts(from.truncatedTo(ChronoUnit.HOURS)), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("end", dev.r16a.pulse.common.db.Sql.ts(rollupEnd), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .query((rs, n) -> new long[]{rs.getLong(1), rs.getLong(2)})
                 .single();

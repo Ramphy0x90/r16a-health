@@ -250,3 +250,16 @@ PULSE_ENCRYPTION_KEY and never activates the dev profile.
 
 The `.env` reader that loaded `backend/.env` in the dev profile is removed, because it was the only other source for
 this value.
+
+## D31. Two read-path fixes found by the design seed
+
+The design pass seeded real data for the first time and loaded every signed-in screen. Two read paths failed.
+
+- **Typed time bindings in dashboard, outbox and retention queries.** `DashboardService`, `OutboxWorker` and
+  `RetentionJob` bound `Instant` values to JdbcClient without a type, the same fault fixed earlier in 17 bindings.
+  They now bind through `Sql.ts` with `TIMESTAMP_WITH_TIMEZONE`. The overview endpoint returned 500 without this.
+- **`Folder.channelIds` is an eager collection.** The controller maps the set after the read transaction has closed,
+  so a lazy collection fails with LazyInitializationException. The set holds a few UUIDs per folder, so eager loading
+  costs little. The alternative, mapping inside a transaction, would add a service method for one field.
+
+Neither changes the API shape or the schema.

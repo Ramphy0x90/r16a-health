@@ -39,7 +39,8 @@ public class Folder {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    @ElementCollection(fetch = FetchType.LAZY)
+    // Eager because the controller maps this set after the read transaction has closed. The set is small.
+    @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "folder_channel", joinColumns = @JoinColumn(name = "folder_id"))
     @Column(name = "channel_id")
     private Set<UUID> channelIds = new HashSet<>();
