@@ -1,0 +1,59 @@
+# Rendered by the image entrypoint with envsubst. Only the PULSE_ variables set in the image or
+# container environment are substituted, nginx runtime variables are left alone.
+server {
+  listen ${PULSE_WEB_LISTEN};
+  root /usr/share/nginx/html;
+
+  location = /healthz {
+    access_log off;
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+
+  # Same origin API for local compose and the fallback path in Kubernetes. The ingress normally
+  # routes /api straight to the backend.
+  location /api/v1/events {
+    proxy_pass http://${PULSE_BACKEND_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    # The live stream stays open for a long time, so buffering and the read timeout are off.
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+  }
+
+  location /api/ {
+    proxy_pass http://${PULSE_BACKEND_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 30s;
+  }
+
+  # Hashed bundles never change, so they can be cached for a year.
+  location ~* "^/(?:chunk|main|styles|polyfills)-[A-Za-z0-9_-]+\.(?:js|css)$" {
+    include /etc/nginx/snippets/security-headers.conf;
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    try_files $uri =404;
+  }
+
+  location /licenses/ {
+    include /etc/nginx/snippets/security-headers.conf;
+    add_header Cache-Control "public, max-age=86400" always;
+    try_files $uri =404;
+  }
+
+  location = /index.html {
+    include /etc/nginx/snippets/security-headers.conf;
+    add_header Cache-Control "no-store" always;
+  }
+
+  # Everything else is either a small unhashed file or an app route served by index.html.
+  location / {
+    include /etc/nginx/snippets/security-headers.conf;
+    add_header Cache-Control "no-cache" always;
+    try_files $uri /index.html;
+  }
+}

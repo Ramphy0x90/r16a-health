@@ -1,0 +1,139 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: r16a-pulse-backend
+  namespace: r16a-pulse
+  labels:
+    app: r16a-pulse-backend
+spec:
+  # One replica on purpose. Live updates are fanned out in memory per process, so a second replica
+  # would deliver some events to browsers connected to the other one. See docs/DECISIONS.md.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: r16a-pulse-backend
+  template:
+    metadata:
+      labels:
+        app: r16a-pulse-backend
+    spec:
+      imagePullSecrets:
+        - name: registry-r16a-pulse
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # Migrations run as the schema owner before the server starts. The owner URL is given to this
+      # container only, so the running server never sees it.
+      initContainers:
+        - name: migrate
+          image: registry.r16a.cloud/r16a-pulse-backend:latest
+          imagePullPolicy: Always
+          args: ["migrate"]
+          env:
+            - name: PULSE_MIGRATE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-pulse-secret
+                  key: MIGRATE_DATABASE_URL
+          securityContext: &hardened
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: r16a-pulse-backend
+          image: registry.r16a.cloud/r16a-pulse-backend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8081
+            - name: management
+              containerPort: 8082
+          env:
+            - name: PULSE_PUBLIC_URL
+              value: https://pulse.r16a.cloud
+            # Traefik and Cloudflare sit in front. The private ranges cover the Traefik pods, the
+            # Cloudflare ranges (https://www.cloudflare.com/ips) let the backend find the real client
+            # in X-Forwarded-For. Requires Traefik to trust Cloudflare's headers.
+            - name: PULSE_TRUSTED_PROXY_CIDRS
+              value: >-
+                10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,
+                173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,
+                108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,
+                162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,
+                2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,
+                2a06:98c0::/29,2c0f:f248::/32
+            - name: PULSE_REGISTRATION_ENABLED
+              value: "false"
+            - name: PULSE_DEV_INSECURE_COOKIE
+              value: "false"
+            - name: PULSE_MAIL_FROM
+              value: "Pulse <alerts@pulse.r16a.cloud>"
+            - name: PULSE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-pulse-secret
+                  key: DATABASE_URL
+            - name: PULSE_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-pulse-secret
+                  key: ENCRYPTION_KEY
+            - name: PULSE_ENCRYPTION_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-pulse-secret
+                  key: ENCRYPTION_KEY_PREVIOUS
+                  optional: true
+            - name: PULSE_RESEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-pulse-secret
+                  key: RESEND_API_KEY
+                  optional: true
+          securityContext: *hardened
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8082
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8082
+            periodSeconds: 5
+      volumes:
+        # Tomcat and the JVM write temporary files here. Nothing else on the root filesystem is writable.
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: r16a-pulse-backend
+  namespace: r16a-pulse
+spec:
+  type: ClusterIP
+  selector:
+    app: r16a-pulse-backend
+  ports:
+    - port: 8081
+      targetPort: 8081
+      protocol: TCP

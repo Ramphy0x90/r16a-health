@@ -1,0 +1,213 @@
+name: Build & Deploy Pulse
+
+# Jobs get read access to the repository only. A job that needs more asks for it by name.
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    # Docs and markdown do not change the running service.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+# Test and scan jobs run on GitHub-hosted runners, which are discarded after each job. They run
+# package install scripts, so they must never share a machine with the cluster kubeconfig. Only the
+# deploy job uses the self-hosted runner.
+# Third party actions are pinned to commit SHAs because a moved tag could otherwise run foreign code
+# on the runner that holds the registry login and the cluster kubeconfig. The SHAs match the sibling
+# r16a-vault workflow where the action is the same, and setup-java was resolved to a commit on GitHub.
+jobs:
+  test-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Start throwaway PostgreSQL
+        # The major version matches the shared cluster, so features it lacks fail here instead of in
+        # the migrate init container. Tests run against the superuser, which is acceptable only for
+        # this disposable server.
+        run: |
+          docker run -d --rm --name "pg-$GITHUB_RUN_ID" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=pulse \
+              -p 127.0.0.1::5432 postgres:15
+          port=$(docker port "pg-$GITHUB_RUN_ID" 5432/tcp | head -1 | cut -d: -f2)
+          url="postgres://postgres:postgres@127.0.0.1:$port/pulse"
+          echo "PULSE_MIGRATE_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "PULSE_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "PULSE_TEST_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          for _ in $(seq 30); do docker exec "pg-$GITHUB_RUN_ID" pg_isready -U postgres && break; sleep 1; done
+
+      - name: Create a throwaway encryption key
+        run: |
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          echo "PULSE_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+          echo "PULSE_PUBLIC_URL=http://localhost:8081" >> "$GITHUB_ENV"
+          echo "PULSE_DEV_INSECURE_COOKIE=true" >> "$GITHUB_ENV"
+
+      - name: Apply the schema with the migrate mode
+        working-directory: backend
+        run: |
+          ./mvnw -q -B -DskipTests package
+          java -jar target/pulse-backend-0.1.0.jar migrate
+
+      - name: Backend unit and integration tests
+        working-directory: backend
+        run: ./mvnw -B verify
+
+      - name: Stop PostgreSQL
+        if: always()
+        run: docker rm -f "pg-$GITHUB_RUN_ID" || true
+
+  test-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Web format, types, lint, tests and build
+        run: |
+          npm ci
+          cd web
+          npm run format:check
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
+  test-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The archive is checked against the published SHA-256 list before it runs.
+      - name: Validate Kubernetes manifests
+        run: |
+          curl -fsSL -o kubeconform.tar.gz \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf kubeconform.tar.gz kubeconform
+          ./kubeconform -strict -summary -kubernetes-version 1.31.0 \
+            deploy/k8s/backend.yaml deploy/k8s/web.yaml deploy/k8s/ingress.yaml deploy/k8s/secret.example.yaml
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: npm audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: OWASP Dependency Check
+        uses: dependency-check/Dependency-Check_Action@75ba02d6183445fe0761d26e836bde58b1560600 # 1.1.0
+        with:
+          project: "r16a-pulse"
+          path: "."
+          format: "HTML"
+          args: >
+            --failOnCVSS 7
+            --enableRetired
+            --exclude "**/node_modules/**"
+            --exclude "**/target/**"
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      - name: Upload OWASP report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: owasp-report
+          path: reports/
+
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+          format: "table"
+
+  build-and-deploy:
+    needs: [test-backend, test-web, test-manifests, security]
+    runs-on: self-hosted
+    environment: Deploy
+    env:
+      KUBECONFIG: /home/r16a-runner/.kube/config
+      REGISTRY: registry.r16a.cloud
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Login private registry
+        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login "$REGISTRY" -u "${{ secrets.REGISTRY_USERNAME }}" --password-stdin
+
+      - name: Build images
+        run: |
+          docker build -t "$REGISTRY/r16a-pulse-backend:$GITHUB_SHA" -t "$REGISTRY/r16a-pulse-backend:latest" backend
+          docker build --build-arg APK_REFRESH="$GITHUB_SHA" \
+              -t "$REGISTRY/r16a-pulse-web:$GITHUB_SHA" -t "$REGISTRY/r16a-pulse-web:latest" -f web/Dockerfile .
+
+      # Scanned before pushing, so a vulnerable image never reaches the registry.
+      - name: Trivy scan backend image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/r16a-pulse-backend:${{ github.sha }}
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Trivy scan web image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/r16a-pulse-web:${{ github.sha }}
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push images
+        run: |
+          for img in r16a-pulse-backend r16a-pulse-web; do
+              docker push "$REGISTRY/$img:$GITHUB_SHA"
+              docker push "$REGISTRY/$img:latest"
+          done
+
+      - name: Update deployment images in manifests
+        run: |
+          sed -i "s|image: $REGISTRY/r16a-pulse-backend:.*|image: $REGISTRY/r16a-pulse-backend:$GITHUB_SHA|" deploy/k8s/backend.yaml
+          sed -i "s|image: $REGISTRY/r16a-pulse-web:.*|image: $REGISTRY/r16a-pulse-web:$GITHUB_SHA|" deploy/k8s/web.yaml
+
+      # Files are listed one by one. secret.example.yaml lives in the same folder, and applying it
+      # would overwrite the real secret with placeholders.
+      - name: Apply Kubernetes manifests
+        run: |
+          kubectl apply -f deploy/k8s/backend.yaml -f deploy/k8s/web.yaml -f deploy/k8s/ingress.yaml
+          # A re-run deploys the same image tag, so apply changes nothing and a stuck rollout would stay
+          # stuck. Fresh pods also pick up a corrected Secret.
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+              kubectl rollout restart deployment/r16a-pulse-backend deployment/r16a-pulse-web -n r16a-pulse
+          fi
+          kubectl rollout status deployment/r16a-pulse-backend -n r16a-pulse --timeout=300s
+          kubectl rollout status deployment/r16a-pulse-web -n r16a-pulse --timeout=120s

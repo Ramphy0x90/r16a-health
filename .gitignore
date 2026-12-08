@@ -1,0 +1,22 @@
+# Build output
+target/
+dist/
+.angular/
+node_modules/
+out-tsc/
+
+# Local secrets and settings. Only the *.example files are committed.
+.env
+.env.*
+!.env.example
+**/secret.yaml
+.claude/settings.local.json
+.impeccable/config.local.json
+
+# Editors and OS files
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+.DS_Store
+Thumbs.db

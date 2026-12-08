@@ -1,0 +1,12 @@
+{
+  "name": "r16a-pulse",
+  "private": true,
+  "description": "Npm workspace root for the Pulse web app. Holds no code of its own.",
+  "workspaces": [
+    "web"
+  ],
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=24.15"
+  }
+}
