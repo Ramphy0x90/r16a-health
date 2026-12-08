@@ -1,6 +1,27 @@
 # Design review: Pulse
 
-## Where this stopped, and the next step
+## Where this stopped, and the next step (latest first)
+
+- **Stopped after:** pre-Phase-2 fixes and the Phase 2 direction choice. Commits: `ecc5a2d design: pre-phase 2 fixes`, `4d5c84d design: phase 2 direction chosen (ledger)`.
+- **Done since the last update:**
+  - `/impeccable doctor`: one finding, `product-schema-legacy` (route). Its fix is `init`, an interview, so it is not run. Needs you.
+  - Lock file regenerated with the pinned npm 11.19.1. The diff against the original commit is only the Playwright entries.
+  - Critiques A and B and the audit saved to `web/.impeccable/` (critique and audit folders).
+  - Inline `style=` attributes replaced with token utility classes (`styles.css`).
+  - Confirm dialog (`shared/confirm-dialog.ts`, native `<dialog>`) before deleting a channel and before rotating a heartbeat token.
+  - Rendered contrast measured on the signed-in overview, both themes (`docs/design/contrast.json`). Every text pair passes 4.5:1.
+  - Worst-case seed run: 66 monitors in 5 folders. Name capped at 120 characters by the backend column. Stored check errors are capped at 300 characters by the backend (`CheckOutcome.truncate`), so the seed's 2,000-character body is truncated before display. Flag to check on the phone.
+  - Signed-in critique (Assessment B, Chrome): the Chrome tab stopped responding after three calls (`Page.captureScreenshot` timed out), so I used the Playwright fallback. Detector findings, all real, on the signed-in pages:
+    - overview: the state counts (`3 down`, `1 degraded`, `53 up`, `7 in maintenance`, `1 paused`) are covered by the search input and the state select (negative margin on `.filters`, dashboard.ts). Confirmed the audit's F6.
+    - overview: the page `h1` is covered by overlapping text, a second text-occlusion finding on the same screen.
+    - maintenance: the notice ends with a one-word straggler line ("days.").
+    - create monitor: the channels fieldset is a card inside a card.
+  - Direction captures for A, B and C are in `docs/design/directions/`. Ledger (A) chosen, recorded in DECISIONS D32. B and C deleted, and the picker route is gone.
+- **Still to do, not started:** the app shell (sidebar at 1440 px with the 248/64 px rail, tablet overlay, mobile drawer with focus trap and swipe), the component kit under `shared/ui/` and the `/_ui` gallery, Phase 3 screens (monitor detail, create/edit, folder view, incidents, channels, maintenance, settings, login), Phase 4 motion and mobile checks, Phase 5 final polish, `learn-taste`, `DESIGN.md`, and the CDK decision (CDK is not installed yet).
+- **Known gaps:** Chrome browser tool unresponsive, so the Chrome-based signed-in critique was replaced by the Playwright overlay (`web/scripts/critique-overlay.mjs`, results in the scratchpad). The rejected directions' critiques were not run. The critique in Chrome still needs redoing once the browser recovers.
+- **Next step:** build the shell first, on the ledger overview, then the kit, then the screens in Phase 3 order. Commit after each phase.
+
+## Earlier status
 
 - **Done:** Phase 0 (committed `584344b design: phase 0 baseline cleanup`). Phase 1 data and baseline: seed extended to 25 monitors, 4 folders (one nested), Telegram and email channels, three resolved incidents plus open incidents, DEGRADED, PAUSED, maintenance, a late push heartbeat, and a TLS certificate that expires in 5 days. Baseline screenshots in `docs/design/before/` (60 files). Impeccable critique (Assessment A and B) and audit recorded below.
 - **Not done:** Phase 2 (three prototype directions, dev-only picker, component kit, shell). It has not been started. This is the approval stop in the brief.
