@@ -17,6 +17,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.DashboardPage),
       },
       {
+        path: 'folders/:id',
+        loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.DashboardPage),
+      },
+      {
         path: 'monitors/new',
         loadComponent: () =>
           import('./features/monitors/monitor-form').then((m) => m.MonitorFormPage),
