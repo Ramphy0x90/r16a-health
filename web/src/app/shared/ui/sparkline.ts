@@ -30,7 +30,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
   styles: `
     .spark {
       display: block;
-      width: 84px;
+      width: 64px;
       height: 22px;
       color: var(--color-text-muted);
     }

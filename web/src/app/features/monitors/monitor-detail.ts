@@ -349,6 +349,12 @@ export function targetText(m: MonitorView): string {
     />
   `,
   styles: `
+    :host {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      min-width: 0;
+    }
     .title {
       display: grid;
       gap: var(--space-2);

@@ -4,13 +4,13 @@ import {
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   HostListener,
   inject,
   input,
   signal,
   untracked,
   viewChild,
-  ElementRef,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -30,12 +30,11 @@ import { badgeClass, label, rank } from '../directions/shared';
 import { HourStrip } from '../../shared/hour-strip';
 import { MenuItem, RowMenu } from '../../shared/ui/row-menu';
 import { Sparkline } from '../../shared/ui/sparkline';
-import { StatusBadge } from '../../shared/status-badge';
 
 /** Upper bound on how often a burst of live events reloads the overview. */
 const LIVE_RELOAD_MS = 2000;
 
-type StateFilter = 'ALL' | 'DOWN' | 'DEGRADED' | 'UP' | 'OTHER';
+type StateFilter = 'ALL' | 'DOWN' | 'DEGRADED' | 'PENDING' | 'UP' | 'PAUSED';
 type TypeFilter = 'ALL' | MonitorType;
 type View = 'grouped' | 'flat';
 
@@ -47,18 +46,27 @@ interface Group {
   rows: MonitorRow[];
 }
 
+const STATE_OPTIONS: { key: StateFilter; name: string }[] = [
+  { key: 'ALL', name: 'All' },
+  { key: 'DOWN', name: 'Down' },
+  { key: 'DEGRADED', name: 'Degraded' },
+  { key: 'PENDING', name: 'Pending' },
+  { key: 'UP', name: 'Up' },
+  { key: 'PAUSED', name: 'Paused' },
+];
+
 /**
- * The overview, and the folder view when a folder id is given. Ledger layout: one table grouped by
- * folder, worst first. The state tiles and the open incidents strip sit above it. Filters live in
- * the URL so a filtered view can be bookmarked and shared.
+ * The overview, and the folder view when a folder id is given. One table grouped by folder, worst
+ * first, with the state tiles above it. Filters live in the URL so a filtered view can be shared.
  */
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, StatusBadge, HourStrip, Sparkline, RowMenu],
+  imports: [RouterLink, HourStrip, Sparkline, RowMenu],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'overview' },
   template: `
     @if (overview(); as o) {
-      <div class="page-head">
+      <header class="page-head">
         <div>
           @if (folder(); as f) {
             <p class="crumbs">
@@ -69,12 +77,11 @@ interface Group {
             </p>
           }
           <h1>{{ folder()?.name ?? 'Overview' }}</h1>
-          <p class="meta num">{{ summary() }}</p>
         </div>
         <div class="actions">
           <a class="btn btn-primary" routerLink="/monitors/new">New monitor</a>
         </div>
-      </div>
+      </header>
 
       @if (error(); as message) {
         <p class="alert" role="alert">{{ message }}</p>
@@ -136,28 +143,33 @@ interface Group {
             </ul>
           </section>
         } @else {
-          <p class="quiet" role="status">All systems operational. Nothing needs you.</p>
+          <section class="status-strip" role="status" aria-label="System status">
+            <span class="dot dot-up" aria-hidden="true"></span>
+            <span class="status-text">All systems operational</span>
+            <span class="muted num">Last checked {{ ago(lastChecked()) }}</span>
+          </section>
         }
 
-        <div class="tiles" role="group" aria-label="Filter by state">
+        <section class="tiles" role="group" aria-label="Filter by state">
           @for (t of tiles(); track t.key) {
             <button
               type="button"
               class="tile"
               [class.tile-zero]="t.count === 0"
-              [class.tile-alarm]="t.count > 0 && t.alarm"
               [attr.aria-pressed]="stateFilter() === t.key"
               (click)="setState(t.key)"
             >
+              <span class="tile-label"
+                ><span class="dot dot-{{ t.dot }}" aria-hidden="true"></span>{{ t.name }}</span
+              >
               <span class="tile-count num">{{ t.count }}</span>
-              <span class="tile-name">{{ t.name }}</span>
             </button>
           }
-        </div>
+        </section>
 
-        <div class="toolbar" role="search">
-          <label class="sr-only" for="q">Search monitors by name</label>
+        <section class="toolbar" role="search" aria-label="Filter monitors">
           <div class="search">
+            <label class="sr-only" for="q">Search monitors by name</label>
             <input
               id="q"
               #search
@@ -193,7 +205,7 @@ interface Group {
             <option value="TLS">TLS</option>
             <option value="HEARTBEAT">Heartbeat</option>
           </select>
-          <div class="segmented" role="group" aria-label="View">
+          <div class="segmented view-toggle" role="group" aria-label="View">
             <button
               type="button"
               [attr.aria-pressed]="view() === 'grouped'"
@@ -205,7 +217,7 @@ interface Group {
               Flat
             </button>
           </div>
-        </div>
+        </section>
 
         @if (groups().length === 0) {
           <p class="empty">
@@ -217,12 +229,11 @@ interface Group {
             <table class="monitors">
               <thead>
                 <tr>
-                  <th scope="col">Status</th>
                   <th scope="col">Monitor</th>
-                  <th scope="col">Last 24 hours</th>
+                  <th scope="col" class="col-hours">Last 24 hours</th>
                   <th scope="col" class="num">Uptime 24 h</th>
                   <th scope="col" class="num">Response</th>
-                  <th scope="col" class="num">TLS</th>
+                  <th scope="col" class="num hide-narrow">TLS</th>
                   <th scope="col" class="num">Checked</th>
                   <th scope="col"><span class="sr-only">Actions</span></th>
                 </tr>
@@ -231,7 +242,7 @@ interface Group {
                 <tbody [class.is-collapsed]="isCollapsed(g.id)">
                   @if (view() === 'grouped') {
                     <tr class="group-row">
-                      <th colspan="8" scope="colgroup">
+                      <th colspan="7" scope="colgroup">
                         <button
                           type="button"
                           class="group-toggle"
@@ -247,7 +258,9 @@ interface Group {
                           </svg>
                           <span class="group-name">{{ g.name }}</span>
                         </button>
-                        <span class="{{ badge(g.status) }}">{{ label(g.status) }}</span>
+                        @if (g.status !== 'UP' && g.status !== 'PENDING') {
+                          <span class="{{ badge(g.status) }}">{{ label(g.status) }}</span>
+                        }
                         <span class="muted num"
                           >{{ g.rows.length }}
                           {{ g.rows.length === 1 ? 'monitor' : 'monitors' }}</span
@@ -258,21 +271,36 @@ interface Group {
                   @if (!isCollapsed(g.id)) {
                     @for (m of g.rows; track m.id) {
                       <tr class="monitor-row" [class.is-down]="m.state === 'DOWN'">
-                        <td><app-status-badge [state]="m.state" /></td>
                         <td class="name-cell">
-                          <a class="row-link" [routerLink]="['/monitors', m.id]">{{ m.name }}</a>
-                          <div class="muted mono">{{ meta(m, g) }}</div>
+                          <div class="name-line">
+                            <span
+                              class="dot dot-{{ m.state.toLowerCase() }} state-icon"
+                              [attr.title]="label(m.state)"
+                              aria-hidden="true"
+                            ></span>
+                            @if (m.state === 'UP') {
+                              <span class="sr-only">Up:</span>
+                            } @else {
+                              <span class="state-word state-{{ m.state.toLowerCase() }}">{{
+                                label(m.state)
+                              }}</span>
+                            }
+                            <a class="row-link" [routerLink]="['/monitors', m.id]">{{ m.name }}</a>
+                          </div>
+                          <div class="muted mono meta-line">{{ meta(m, g) }}</div>
                         </td>
-                        <td><app-hour-strip [entries]="m.hourlyStates" /></td>
+                        <td class="col-hours"><app-hour-strip [entries]="m.hourlyStates" /></td>
                         <td class="num">{{ percent(m.uptime24h) }}</td>
                         <td class="num response">
-                          <span>{{
+                          <span class="latency">{{
                             m.lastLatencyMs === null ? '–' : m.lastLatencyMs + ' ms'
                           }}</span>
                           <app-sparkline [values]="m.latencySeries" />
                         </td>
                         <td class="num hide-narrow">{{ tls(m) }}</td>
-                        <td class="num muted">{{ ago(m.lastCheckedAt) }}</td>
+                        <td class="num muted">
+                          {{ m.lastCheckedAt ? ago(m.lastCheckedAt) : 'never' }}
+                        </td>
                         <td class="actions-cell">
                           <app-row-menu
                             [label]="'Actions for ' + m.name"
@@ -299,7 +327,9 @@ interface Group {
                     (click)="toggleGroup(g.id)"
                   >
                     <span class="group-name">{{ g.name }}</span>
-                    <span class="{{ badge(g.status) }}">{{ label(g.status) }}</span>
+                    @if (g.status !== 'UP' && g.status !== 'PENDING') {
+                      <span class="{{ badge(g.status) }}">{{ label(g.status) }}</span>
+                    }
                   </button>
                 </li>
               }
@@ -307,10 +337,22 @@ interface Group {
                 @for (m of g.rows; track m.id) {
                   <li class="card" [class.is-down]="m.state === 'DOWN'">
                     <div class="card-top">
-                      <app-status-badge [state]="m.state" />
-                      <span class="muted num">{{ ago(m.lastCheckedAt) }}</span>
+                      <span class="name-line">
+                        <span
+                          class="dot dot-{{ m.state.toLowerCase() }} state-icon"
+                          aria-hidden="true"
+                        ></span>
+                        <a class="row-link" [routerLink]="['/monitors', m.id]">{{ m.name }}</a>
+                      </span>
+                      <span class="muted num">{{
+                        m.lastCheckedAt ? ago(m.lastCheckedAt) : 'never'
+                      }}</span>
                     </div>
-                    <a class="row-link" [routerLink]="['/monitors', m.id]">{{ m.name }}</a>
+                    @if (m.state !== 'UP') {
+                      <span class="state-word state-{{ m.state.toLowerCase() }}">{{
+                        label(m.state)
+                      }}</span>
+                    }
                     <div class="card-meta muted num">
                       <span>{{ percent(m.uptime24h) }} uptime</span>
                       <span>{{
@@ -327,13 +369,28 @@ interface Group {
     }
   `,
   styles: `
-    .meta {
-      margin-top: var(--space-1);
-      color: var(--color-text-muted);
+    :host {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      min-width: 0;
     }
     .quiet {
       color: var(--color-text-muted);
-      padding: var(--space-2) 0;
+    }
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2) var(--space-3);
+      min-height: var(--control-h);
+      padding: 0 var(--space-4);
+      border-radius: var(--radius);
+      background: var(--color-surface-2);
+      font-size: 14px;
+    }
+    .status-text {
+      font-weight: 500;
     }
     .onboard {
       display: grid;
@@ -369,7 +426,7 @@ interface Group {
       border-radius: var(--radius);
       padding: var(--space-3) var(--space-4);
       display: grid;
-      gap: var(--space-2);
+      gap: var(--space-3);
     }
     .inc-head {
       display: flex;
@@ -386,7 +443,7 @@ interface Group {
       margin: 0;
       padding: 0;
       display: grid;
-      gap: var(--space-1);
+      gap: var(--space-2);
     }
     .incidents li {
       display: flex;
@@ -406,20 +463,21 @@ interface Group {
     }
     .tiles {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
       gap: var(--space-3);
     }
     .tile {
       display: grid;
-      gap: 2px;
-      text-align: left;
-      min-height: 64px;
-      padding: var(--space-3) var(--space-4);
+      align-content: space-between;
+      gap: var(--space-1);
+      height: 72px;
+      padding: var(--space-2) var(--space-3);
       border: 1px solid var(--color-border-subtle);
       border-radius: var(--radius);
       background: var(--color-surface);
       color: var(--color-text);
       font: inherit;
+      text-align: left;
       cursor: pointer;
       transition:
         border-color 120ms var(--ease-out),
@@ -432,20 +490,21 @@ interface Group {
       border-color: var(--color-focus);
       box-shadow: 0 0 0 1px var(--color-focus);
     }
-    .tile-count {
-      font-size: 22px;
-      font-weight: 600;
-      line-height: 1.1;
-    }
-    .tile-name {
+    .tile-label {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
       color: var(--color-text-muted);
       font-size: 12.5px;
     }
+    .tile-count {
+      font-size: 22px;
+      font-weight: 600;
+      line-height: 1;
+    }
     .tile-zero .tile-count {
       color: var(--color-text-muted);
-    }
-    .tile-alarm .tile-count {
-      color: var(--color-danger);
+      font-weight: 500;
     }
     .toolbar {
       display: flex;
@@ -453,13 +512,17 @@ interface Group {
       align-items: center;
       gap: var(--space-2);
     }
+    .toolbar > * {
+      min-height: var(--control-h);
+    }
     .search {
       position: relative;
-      flex: 1 1 240px;
-      min-width: 200px;
-      max-width: 340px;
+      flex: 1 1 220px;
+      min-width: 180px;
+      max-width: 320px;
     }
     .search input {
+      height: var(--control-h);
       padding-right: 36px;
     }
     .search-hint {
@@ -469,18 +532,33 @@ interface Group {
       transform: translateY(-50%);
       pointer-events: none;
     }
+    .toolbar .segmented {
+      height: var(--control-h);
+      align-items: center;
+    }
+    .toolbar .segmented button {
+      height: calc(var(--control-h) - 4px);
+    }
     .type-select {
       width: auto;
+      height: var(--control-h);
       min-width: 130px;
     }
+    .view-toggle {
+      margin-left: auto;
+    }
     .table-wrap {
+      position: relative;
       background: var(--color-surface);
       border: 1px solid var(--color-border-subtle);
       border-radius: var(--radius);
       overflow-x: auto;
     }
     .monitors {
-      min-width: 820px;
+      min-width: 760px;
+    }
+    .col-hours {
+      width: 172px;
     }
     .group-row th {
       background: var(--color-surface-2);
@@ -522,6 +600,38 @@ interface Group {
     .monitor-row td {
       height: 52px;
     }
+    .name-line {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+    }
+    .state-icon {
+      flex: none;
+    }
+    .state-word {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .state-up {
+      color: var(--color-status-up-text);
+    }
+    .state-down {
+      color: var(--color-status-down-text);
+    }
+    .state-degraded {
+      color: var(--color-status-degraded-text);
+    }
+    .state-pending {
+      color: var(--color-status-pending-text);
+    }
+    .state-paused {
+      color: var(--color-status-paused-text);
+    }
+    .state-maintenance {
+      color: var(--color-status-maintenance-text);
+    }
     .name-cell .row-link::after {
       content: '';
       position: absolute;
@@ -530,11 +640,25 @@ interface Group {
     .row-link {
       color: var(--color-text);
       font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .name-cell {
+      width: 100%;
+      max-width: 0;
+    }
+    .meta-line {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 2px;
+      padding-left: 18px;
     }
     .response {
       white-space: nowrap;
     }
-    .response span {
+    .response .latency {
       display: inline-block;
       min-width: 64px;
       text-align: right;
@@ -570,13 +694,22 @@ interface Group {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: var(--space-2);
     }
     .card-meta {
       display: flex;
       gap: var(--space-4);
       font-size: 13px;
     }
+    @media (max-width: 1199px) {
+      .tiles {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
     @media (max-width: 767px) {
+      .inc-cause {
+        flex-basis: 100%;
+      }
       .tiles {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -593,6 +726,9 @@ interface Group {
         max-width: none;
         flex-basis: 100%;
       }
+      .view-toggle {
+        margin-left: 0;
+      }
     }
   `,
 })
@@ -608,6 +744,7 @@ export class DashboardPage {
   private readonly searchRef = viewChild<ElementRef<HTMLInputElement>>('search');
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   private loading: Subscription | null = null;
+  private reloadAgain = false;
 
   protected readonly overview = signal<Overview | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -618,6 +755,7 @@ export class DashboardPage {
   protected readonly percent = percent;
   protected readonly label = label;
   protected readonly badge = (s: DisplayState) => badgeClass(s);
+  protected readonly stateOptions = STATE_OPTIONS;
 
   /** Filters come from the URL, so every filtered view can be bookmarked and shared. */
   private readonly params = toSignal(this.route.queryParamMap.pipe(map((q) => q)), {
@@ -630,52 +768,59 @@ export class DashboardPage {
     this.params().get('view') === 'flat' ? 'flat' : 'grouped',
   );
 
-  protected readonly stateOptions: { key: StateFilter; name: string }[] = [
-    { key: 'ALL', name: 'All' },
-    { key: 'DOWN', name: 'Down' },
-    { key: 'DEGRADED', name: 'Degraded' },
-    { key: 'UP', name: 'Up' },
-    { key: 'OTHER', name: 'Other' },
-  ];
-
-  /** The folder this view is scoped to, with every folder below it. */
+  /** The folder this view is scoped to. Null on the overview. */
   protected readonly folder = computed<FolderGroup | null>(() => {
     const id = this.id();
     if (!id) return null;
     return this.overview()?.folders.find((f) => f.id === id) ?? null;
   });
 
-  protected readonly total = computed(() => {
-    const o = this.overview();
-    if (!o) return 0;
-    return (
-      o.counts.up +
-      o.counts.down +
-      o.counts.degraded +
-      o.counts.paused +
-      o.counts.maintenance +
-      o.counts.pending
-    );
-  });
-
-  protected readonly summary = computed(() => {
-    const o = this.overview();
-    if (!o) return '';
-    return `${o.counts.down} down · ${o.counts.degraded} degraded · ${o.counts.up} up · ${o.counts.maintenance} in maintenance · ${o.counts.paused} paused`;
-  });
-
-  protected readonly tiles = computed(() => {
+  /** Every monitor on the page, in or out of a folder, so counts always add up. */
+  private readonly allRows = computed<MonitorRow[]>(() => {
     const o = this.overview();
     if (!o) return [];
+    return [...o.folders.flatMap((f) => f.monitors), ...o.unfiled];
+  });
+
+  protected readonly total = computed(() => this.allRows().length);
+
+  protected readonly lastChecked = computed<string | null>(() => {
+    const times = this.allRows()
+      .map((m) => m.lastCheckedAt)
+      .filter((t): t is string => !!t)
+      .sort();
+    return times.length ? times[times.length - 1] : null;
+  });
+
+  /** Tile counts come from the same rows the table uses, so a tile and its filter always agree. */
+  protected readonly tiles = computed(() => {
+    const rows = this.allRows();
+    const count = (pred: (m: MonitorRow) => boolean) => rows.filter(pred).length;
     return [
-      { key: 'DOWN' as StateFilter, name: 'Down', count: o.counts.down, alarm: true },
-      { key: 'DEGRADED' as StateFilter, name: 'Degraded', count: o.counts.degraded, alarm: true },
-      { key: 'UP' as StateFilter, name: 'Up', count: o.counts.up, alarm: false },
       {
-        key: 'OTHER' as StateFilter,
-        name: 'Paused or maintenance',
-        count: o.counts.paused + o.counts.maintenance,
-        alarm: false,
+        key: 'DOWN' as StateFilter,
+        name: 'Down',
+        dot: 'down',
+        count: count((m) => m.state === 'DOWN'),
+      },
+      {
+        key: 'DEGRADED' as StateFilter,
+        name: 'Degraded',
+        dot: 'degraded',
+        count: count((m) => m.state === 'DEGRADED'),
+      },
+      {
+        key: 'PENDING' as StateFilter,
+        name: 'Pending',
+        dot: 'pending',
+        count: count((m) => m.state === 'PENDING'),
+      },
+      { key: 'UP' as StateFilter, name: 'Up', dot: 'up', count: count((m) => m.state === 'UP') },
+      {
+        key: 'PAUSED' as StateFilter,
+        name: 'Paused, maintenance',
+        dot: 'paused',
+        count: count((m) => m.state === 'PAUSED' || m.state === 'MAINTENANCE'),
       },
     ];
   });
@@ -694,9 +839,9 @@ export class DashboardPage {
       (state === 'ALL' ||
         (state === 'DOWN' && m.state === 'DOWN') ||
         (state === 'DEGRADED' && m.state === 'DEGRADED') ||
+        (state === 'PENDING' && m.state === 'PENDING') ||
         (state === 'UP' && m.state === 'UP') ||
-        (state === 'OTHER' &&
-          (m.state === 'PAUSED' || m.state === 'MAINTENANCE' || m.state === 'PENDING')));
+        (state === 'PAUSED' && (m.state === 'PAUSED' || m.state === 'MAINTENANCE')));
 
     const folders = o.folders.filter(
       (f) => !scope || f.path === scope.path || f.path.startsWith(scope.path + ' / '),
@@ -746,14 +891,27 @@ export class DashboardPage {
     this.load();
   }
 
+  /**
+   * A reload never cancels a request in flight. Cancelling would starve the page whenever live
+   * events arrive faster than the overview loads, so one follow-up reload is queued instead.
+   */
   protected load(): void {
-    this.loading?.unsubscribe();
+    if (this.loading && !this.loading.closed) {
+      this.reloadAgain = true;
+      return;
+    }
     this.loading = this.api.get<Overview>('/dashboard/overview').subscribe({
       next: (o) => {
         this.error.set(null);
         this.overview.set(o);
       },
       error: (e: Error) => this.error.set(e.message),
+      complete: () => {
+        if (this.reloadAgain) {
+          this.reloadAgain = false;
+          this.load();
+        }
+      },
     });
   }
 
@@ -820,13 +978,14 @@ export class DashboardPage {
   }
 
   protected itemsFor(m: MonitorRow): MenuItem[] {
-    const items: MenuItem[] = [{ key: 'check', label: 'Check now' }];
-    items.push({
-      key: m.state === 'PAUSED' ? 'resume' : 'pause',
-      label: m.state === 'PAUSED' ? 'Resume' : 'Pause',
-    });
-    items.push({ key: 'edit', label: 'Edit' });
-    return items;
+    return [
+      { key: 'check', label: 'Check now' },
+      {
+        key: m.state === 'PAUSED' ? 'resume' : 'pause',
+        label: m.state === 'PAUSED' ? 'Resume' : 'Pause',
+      },
+      { key: 'edit', label: 'Edit' },
+    ];
   }
 
   protected act(m: MonitorRow, key: string): void {
@@ -834,13 +993,12 @@ export class DashboardPage {
       void this.router.navigate(['/monitors', m.id, 'edit']);
       return;
     }
-    const verb = key === 'check' ? 'check' : key;
-    this.api.post(`/monitors/${m.id}/${verb}`).subscribe({
+    this.api.post(`/monitors/${m.id}/${key}`).subscribe({
       next: () => {
         this.notice.set(
-          verb === 'check'
+          key === 'check'
             ? `${m.name} checked.`
-            : `${m.name} ${verb === 'pause' ? 'paused' : 'resumed'}.`,
+            : `${m.name} ${key === 'pause' ? 'paused' : 'resumed'}.`,
         );
         this.load();
       },
@@ -866,7 +1024,11 @@ function sortRows(rows: MonitorRow[]): MonitorRow[] {
 }
 
 function asState(value: string | null): StateFilter {
-  return value === 'DOWN' || value === 'DEGRADED' || value === 'UP' || value === 'OTHER'
+  return value === 'DOWN' ||
+    value === 'DEGRADED' ||
+    value === 'PENDING' ||
+    value === 'UP' ||
+    value === 'PAUSED'
     ? value
     : 'ALL';
 }

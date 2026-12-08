@@ -172,6 +172,12 @@ import { ConfirmDialog } from '../../shared/confirm-dialog';
     </section>
   `,
   styles: `
+    :host {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      min-width: 0;
+    }
     .empty {
       padding: var(--space-4);
       color: var(--color-text-muted);

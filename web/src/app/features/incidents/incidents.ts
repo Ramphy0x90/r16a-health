@@ -68,6 +68,12 @@ import { LiveService } from '../../core/live/live.service';
     </section>
   `,
   styles: `
+    :host {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      min-width: 0;
+    }
     .actions {
       display: flex;
       gap: var(--space-2);

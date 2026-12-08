@@ -430,6 +430,12 @@ const EMPTY: Draft = {
     </form>
   `,
   styles: `
+    :host {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      min-width: 0;
+    }
     .preview {
       margin: var(--space-2) 0 0;
       padding-left: var(--space-4);

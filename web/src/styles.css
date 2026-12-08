@@ -135,11 +135,9 @@ a:hover {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3);
-  background: var(--color-chrome);
+  background: var(--color-surface);
   border-right: 1px solid var(--color-border-subtle);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: visible;
   width: 248px;
   transition:
     width 200ms var(--ease-out),
@@ -217,17 +215,6 @@ a:hover {
   flex: none;
 }
 
-.side-new {
-  width: 100%;
-}
-
-.shell.is-collapsed .side-new,
-.shell.is-tablet .side-new {
-  width: 40px;
-  padding: 0;
-  justify-content: center;
-}
-
 .side-nav {
   display: grid;
   gap: 2px;
@@ -264,12 +251,9 @@ a:hover {
 
 .side-nav svg,
 .side-link svg,
-.side-new svg,
 .m-top svg,
 .icon-btn svg,
-.tree-toggle svg,
-.theme svg,
-.sign-out-icon svg {
+.tree-toggle svg {
   width: 18px;
   height: 18px;
   flex: none;
@@ -348,8 +332,13 @@ a:hover {
 
 .side-folders {
   display: grid;
+  align-content: start;
   gap: var(--space-1);
+  flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .side-section {
@@ -469,110 +458,6 @@ a:hover {
   border-top: 1px solid var(--color-border-subtle);
 }
 
-.live {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-2);
-  color: var(--color-text-muted);
-  font-size: 12.5px;
-}
-
-.theme {
-  display: flex;
-  gap: 2px;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-sm);
-  min-width: 0;
-}
-
-.theme button {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  min-height: var(--control-h-sm);
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.theme button[aria-pressed='true'] {
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: var(--shadow-xs);
-}
-
-.shell.is-collapsed .theme,
-.shell.is-tablet .theme {
-  flex-direction: column;
-}
-
-.user {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.user-name {
-  flex: 1;
-  font-size: 13px;
-}
-
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--color-accent-soft);
-  color: var(--color-accent-soft-text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.shell.is-collapsed .user,
-.shell.is-tablet .user {
-  flex-direction: column;
-}
-
-.shell.is-collapsed .user .btn,
-.shell.is-tablet .user .btn {
-  display: none;
-}
-
-.shell.is-collapsed .user-name,
-.shell.is-tablet .user-name {
-  display: none;
-}
-
-.sign-out-icon {
-  display: none;
-}
-
-.shell.is-collapsed .sign-out-icon,
-.shell.is-tablet .sign-out-icon {
-  display: grid;
-}
-
-.shell.is-tablet:not(.is-collapsed) .sign-out-icon {
-  display: none;
-}
-
-.shell.is-tablet:not(.is-collapsed) .user .btn {
-  display: inline-flex;
-}
-
-.shell.is-tablet:not(.is-collapsed) .user-name {
-  display: block;
-}
-
 /* Status dots. Every state also has its word beside it in the markup. */
 .dot {
   display: inline-block;
@@ -602,15 +487,6 @@ a:hover {
   background: var(--color-status-maintenance);
 }
 
-.dot-live {
-  background: var(--color-status-up);
-}
-
-.live:not(.is-live) .dot-live {
-  background: var(--color-status-degraded);
-  animation: pulse-dot 1.6s var(--ease-in-out) infinite;
-}
-
 @keyframes pulse-dot {
   50% {
     opacity: 0.35;
@@ -622,13 +498,13 @@ a:hover {
 .page {
   min-width: 0;
   width: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-6);
+  max-width: 1600px;
+  margin: 0;
+  padding: var(--space-6);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: var(--space-5);
+  gap: var(--space-6);
 }
 
 .page-guest {
@@ -1079,7 +955,7 @@ input[aria-invalid='true'] {
   height: 18px;
   width: 100%;
   min-width: 140px;
-  max-width: 200px;
+  max-width: none;
 }
 
 .hour-strip span {
@@ -1252,7 +1128,7 @@ dialog.confirm .actions {
 /* Tablet and phone. */
 @media (max-width: 1199px) {
   .page {
-    padding: var(--space-5) var(--space-4);
+    padding: var(--space-5);
   }
 }
 
@@ -1313,8 +1189,7 @@ dialog.confirm .actions {
     visibility: visible;
   }
 
-  .side .side-label,
-  .side .sign-out-icon {
+  .side .side-label {
     opacity: 1;
     width: auto;
     flex: 0 1 auto;
@@ -1325,34 +1200,12 @@ dialog.confirm .actions {
     display: inline;
   }
 
-  .side .sign-out-icon {
-    display: none;
-  }
-
   .side .btn.side-label {
     display: inline-flex;
   }
 
   .side .side-top .icon-btn {
     display: none;
-  }
-
-  .side .user .btn {
-    display: inline-flex;
-  }
-
-  .side .user .side-label {
-    display: block;
-  }
-
-  .side .theme {
-    flex-direction: row;
-  }
-
-  .side .side-new {
-    width: 100%;
-    padding: 0 var(--space-4);
-    justify-content: center;
   }
 
   .side .side-nav a,
