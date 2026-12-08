@@ -263,3 +263,21 @@ The design pass seeded real data for the first time and loaded every signed-in s
   costs little. The alternative, mapping inside a transaction, would add a service method for one field.
 
 Neither changes the API shape or the schema.
+
+## D32. Overview direction: ledger (A)
+
+Three overview directions were built on the seeded account (66 monitors, worst case) and captured in both themes
+at 1440 and 390 px (`docs/design/directions/`). The overview was chosen by reading those captures and the
+critique scores in `docs/design/REVIEW.md`, without a human review, as the brief asked.
+
+- **A. Ledger** is chosen. It meets the brief's overview spec most closely: one grouped table with the required
+  columns, worst-first folder groups, state-filter toggles, and about twenty rows visible at 1440 by 900. It suits
+  Operate mode, where scanning comes first.
+- **B. Board** was rejected. Its state tiles are the right idea and are kept as state filters. Its folder cards hide
+  the uptime and latency detail the brief asks for, and the Edge card's status badge stretches into an oversized
+  blob at 1440 px.
+- **C. Triage** was rejected as the layout. Its "Needs attention" queue is the right idea and is kept for the
+  incident strip. Its folder list is collapsed by default, so the operator cannot see all monitors at once.
+
+The other two directions and the picker route are deleted. The ledger component stays in
+`features/directions/` until the overview is rebuilt on the kit.

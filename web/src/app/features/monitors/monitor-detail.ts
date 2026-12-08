@@ -256,7 +256,7 @@ export function targetText(m: MonitorView): string {
       </section>
     }
     <app-confirm-dialog
-      #rotate
+      #rotateConfirm
       title="Rotate the ping URL?"
       body="The current URL stops working at once. Update the job before its next run, or its pings will show as late."
       confirmLabel="Rotate token"
@@ -322,7 +322,7 @@ export class MonitorDetailPage {
   protected readonly notice = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly confirmingDelete = signal(false);
-  private readonly rotateDialog = viewChild.required<ConfirmDialog>('rotate');
+  private readonly rotateDialog = viewChild.required<ConfirmDialog>('rotateConfirm');
 
   protected readonly ago = ago;
   protected readonly dateTime = dateTime;

@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
     "seed": "node scripts/seed-design-data.mjs",
     "screenshots": "node scripts/screenshots.mjs",
-    "contrast": "node scripts/measure-contrast.mjs"
+    "contrast": "node scripts/measure-contrast.mjs",
+    "capture:directions": "node scripts/capture-directions.mjs"
   },
   "dependencies": {
     "@angular/common": "^22.3.0",
