@@ -281,3 +281,29 @@ critique scores in `docs/design/REVIEW.md`, without a human review, as the brief
 
 The other two directions and the picker route are deleted. The ledger component stays in
 `features/directions/` until the overview is rebuilt on the kit.
+
+## D33. Live events: isolated sends, keep-alive, and client-gone handling
+
+**Context.** Stack traces showed `EventBroadcaster.send` failing on dead clients, `GlobalExceptionHandler#unexpected`
+writing a problem body into an event stream, and `SchedulerService.runScheduled` throwing through a broadcast. A
+client that went away could break a check.
+
+**Decision.**
+- Every write to a client is wrapped. A failed write removes that client, completes its emitter with the error, and
+  the other clients still receive the event.
+- Broadcasts run on a virtual-thread executor, not on the thread that committed the change. A slow or dead client
+  cannot hold up the scheduler or a request. Each broadcast still runs in one task, so one slow client delays only
+  the other clients of the same event.
+- Every emitter is removed on completion, timeout or error, and the registry is a concurrent collection.
+- A keep-alive comment goes to every client every 25 seconds. It finds dead connections and keeps proxies from closing
+  an idle stream. Emitters keep a 30 minute lifetime.
+- `AsyncRequestNotUsableException` is logged at debug and writes nothing, because a client going away is normal.
+- The generic exception handler writes no body when the response is committed or is an event stream. It still logs.
+- The UI reconnects a stream the server closed for good, with a backoff up to 30 seconds. Each reconnect raises a
+  `resync` event, so a page reloads data it may have missed while the stream was down.
+- Overview reloads never cancel the request in flight. Cancelling starved the page when the overview took longer
+  than the reload debounce (about 3.4 seconds against a 2 second debounce).
+
+**Consequences.** A failed live update is logged at warn and never rolls back or fails a check. The integration test
+(`LiveEventsIT`) needs `PULSE_TEST_DATABASE_URL`, like `ServerFlowsIT`. It has not been run in this environment, which
+has no database. The unit test (`EventBroadcasterTest`) runs in every build.

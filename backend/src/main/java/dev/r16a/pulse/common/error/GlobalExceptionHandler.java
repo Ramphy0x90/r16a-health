@@ -13,7 +13,10 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.net.URI;
 import java.util.List;
@@ -63,10 +66,30 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "A stored secret could not be processed.", null);
     }
 
+    /**
+     * A client that went away mid-response is normal, so it is logged at debug and nothing is written.
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void clientGone(AsyncRequestNotUsableException e) {
+        log.debug("Client disconnected before the response finished");
+    }
+
+    /**
+     * A response that is already committed, or an event stream, cannot take a problem body. The error
+     * is still logged, and returning null tells Spring that nothing more should be written.
+     */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ProblemDetail> unexpected(Exception e) {
+    public ResponseEntity<ProblemDetail> unexpected(Exception e, HttpServletResponse response) {
         log.error("Unhandled error", e);
+        if (response.isCommitted() || isEventStream(response)) {
+            return null;
+        }
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Check the server log with the request id.", null);
+    }
+
+    private static boolean isEventStream(HttpServletResponse response) {
+        String type = response.getContentType();
+        return type != null && type.startsWith(org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE);
     }
 
     private static Map<String, String> fieldError(FieldError error) {
