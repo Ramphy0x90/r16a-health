@@ -539,3 +539,53 @@ select:disabled {
     display: none;
   }
 }
+
+/* Layout helpers. Inline style attributes are not allowed under the CSP, so every fixed width and span lives here. */
+.max-w-xs {
+  max-width: 180px;
+}
+.max-w-sm {
+  max-width: 200px;
+}
+.max-w-md {
+  max-width: 260px;
+}
+.max-w-lg {
+  max-width: 280px;
+}
+.span-2 {
+  grid-column: span 2;
+}
+.span-full {
+  grid-column: 1 / -1;
+}
+.self-end {
+  align-self: end;
+}
+
+/* Confirmation dialog. The native dialog gives focus trapping, Escape and the top layer for free. */
+dialog.confirm {
+  width: min(420px, calc(100vw - 2 * var(--space-4)));
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-5);
+}
+dialog.confirm::backdrop {
+  background: hsl(0 0% 0% / 0.4);
+}
+dialog.confirm h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.125rem;
+}
+dialog.confirm p {
+  margin: 0 0 var(--space-5);
+  color: var(--color-text-muted);
+}
+dialog.confirm .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

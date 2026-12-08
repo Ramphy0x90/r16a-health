@@ -1,13 +1,21 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { Api } from '../../core/api/api';
 import { ChannelView, DeliveryView } from '../../core/api/models';
 import { dateTime } from '../../core/format/format';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 
 @Component({
   selector: 'app-channels',
-  imports: [FormsModule],
+  imports: [FormsModule, ConfirmDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-head">
@@ -58,7 +66,7 @@ import { dateTime } from '../../core/format/format';
                   <button type="button" class="btn btn-small btn-ghost" (click)="showLog(c)">
                     Delivery log
                   </button>
-                  <button type="button" class="btn btn-small btn-ghost" (click)="remove(c)">
+                  <button type="button" class="btn btn-small btn-ghost" (click)="askRemove(c)">
                     Delete
                   </button>
                 </td>
@@ -100,6 +108,15 @@ import { dateTime } from '../../core/format/format';
         </table>
       }
     </section>
+
+    <app-confirm-dialog
+      #confirm
+      [title]="'Delete ' + (pending()?.name ?? 'this channel') + '?'"
+      body="Monitors that send to this channel stop sending there at once. This cannot be undone."
+      confirmLabel="Delete channel"
+      [danger]="true"
+      (confirmed)="removePending()"
+    />
 
     <section class="panel" aria-labelledby="new-channel">
       <div class="panel-head"><h2 id="new-channel">Add a channel</h2></div>
@@ -183,6 +200,8 @@ export class ChannelsPage implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly dateTime = dateTime;
+  protected readonly pending = signal<ChannelView | null>(null);
+  private readonly confirm = viewChild.required(ConfirmDialog);
 
   protected draft = {
     name: '',
@@ -260,9 +279,17 @@ export class ChannelsPage implements OnInit {
     });
   }
 
-  protected remove(c: ChannelView): void {
+  protected askRemove(c: ChannelView): void {
+    this.pending.set(c);
+    this.confirm().open();
+  }
+
+  protected removePending(): void {
+    const c = this.pending();
+    if (!c) return;
     this.api.delete(`/channels/${c.id}`).subscribe({
       next: () => {
+        this.pending.set(null);
         this.notice.set(`${c.name} deleted. Monitors that used it no longer send there.`);
         this.reload();
       },

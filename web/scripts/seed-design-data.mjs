@@ -263,7 +263,7 @@ function monitorSpecs(folders) {
   ];
   if (WORST_CASE) {
     specs.push({
-      ...httpMonitor('Legacy billing reconciliation job that runs every night and writes its report to the shared finance bucket for audit review', '/huge'),
+      ...httpMonitor('Legacy billing reconciliation job, runs nightly, writes its report to the shared finance bucket for audit review', '/huge'),
       folderId: f('edge'),
     });
     for (let i = 1; i <= 40; i++) {

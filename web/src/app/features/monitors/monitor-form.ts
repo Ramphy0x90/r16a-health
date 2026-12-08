@@ -140,7 +140,7 @@ const EMPTY: Draft = {
                   }
                 </select>
               </label>
-              <label class="field" style="grid-column: span 2">
+              <label class="field span-2">
                 <span>URL</span>
                 <input name="url" type="url" required maxlength="2048" [(ngModel)]="d.url" />
                 <small
@@ -255,7 +255,7 @@ const EMPTY: Draft = {
                   >How long after the expected run to wait before the job counts as missed.</small
                 >
               </label>
-              <p class="muted" style="grid-column: 1 / -1">
+              <p class="muted span-full">
                 Pulse creates a ping URL when you save. Call it from the job when it finishes.
               </p>
             </div>
@@ -313,7 +313,7 @@ const EMPTY: Draft = {
             <span>Timeout (ms)</span>
             <input name="timeout" type="number" min="500" max="60000" [(ngModel)]="d.timeoutMs" />
           </label>
-          <div class="field" style="align-self: end">
+          <div class="field self-end">
             <button
               type="button"
               class="btn"
@@ -385,7 +385,7 @@ const EMPTY: Draft = {
               <input name="tlsDays" [(ngModel)]="d.tlsAlertDays" />
             </label>
           }
-          <fieldset class="channels" style="grid-column: 1 / -1">
+          <fieldset class="channels span-full">
             <legend>Send alerts to</legend>
             @if (channels().length === 0) {
               <p class="muted">

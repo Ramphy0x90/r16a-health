@@ -6,6 +6,7 @@ import {
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
@@ -20,6 +21,7 @@ import {
 } from '../../core/api/models';
 import { ago, dateTime, duration, millis, percent } from '../../core/format/format';
 import { LiveService } from '../../core/live/live.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { LatencyChart, LatencyPoint } from '../../shared/latency-chart';
 import { StatusBadge } from '../../shared/status-badge';
 
@@ -48,7 +50,7 @@ export function targetText(m: MonitorView): string {
 
 @Component({
   selector: 'app-monitor-detail',
-  imports: [RouterLink, StatusBadge, LatencyChart],
+  imports: [RouterLink, StatusBadge, LatencyChart, ConfirmDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as message) {
@@ -253,6 +255,14 @@ export function targetText(m: MonitorView): string {
         }
       </section>
     }
+    <app-confirm-dialog
+      #rotate
+      title="Rotate the ping URL?"
+      body="The current URL stops working at once. Update the job before its next run, or its pings will show as late."
+      confirmLabel="Rotate token"
+      [danger]="true"
+      (confirmed)="rotateNow()"
+    />
   `,
   styles: `
     .title {
@@ -312,6 +322,7 @@ export class MonitorDetailPage {
   protected readonly notice = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly confirmingDelete = signal(false);
+  private readonly rotateDialog = viewChild.required<ConfirmDialog>('rotate');
 
   protected readonly ago = ago;
   protected readonly dateTime = dateTime;
@@ -382,6 +393,10 @@ export class MonitorDetailPage {
   }
 
   protected rotate(): void {
+    this.rotateDialog().open();
+  }
+
+  protected rotateNow(): void {
     this.act(this.api.post<MonitorView>(`/monitors/${this.id()}/token/rotate`), () =>
       this.notice.set('Ping URL changed. Update the job before the old URL stops working.'),
     );

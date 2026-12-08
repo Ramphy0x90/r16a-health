@@ -55,15 +55,10 @@ const LIVE_RELOAD_MS = 2000;
           placeholder="Search by name"
           [(ngModel)]="query"
           (ngModelChange)="scheduleLoad()"
-          style="max-width: 280px"
+          class="max-w-lg"
         />
         <label class="sr-only" for="state">Filter by state</label>
-        <select
-          id="state"
-          [(ngModel)]="stateFilter"
-          (ngModelChange)="load()"
-          style="max-width: 180px"
-        >
+        <select id="state" [(ngModel)]="stateFilter" (ngModelChange)="load()" class="max-w-xs">
           <option value="">All states</option>
           <option value="DOWN">Down</option>
           <option value="DEGRADED">Degraded</option>
@@ -141,7 +136,7 @@ const LIVE_RELOAD_MS = 2000;
           maxlength="80"
           placeholder="New folder name"
           [(ngModel)]="folderName"
-          style="max-width: 260px"
+          class="max-w-md"
         />
         <button type="submit" class="btn" [disabled]="!folderName.trim()">Add folder</button>
       </form>

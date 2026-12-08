@@ -1,0 +1,159 @@
+{
+  "measuredAt": "2026-12-08T14:35:12.082Z",
+  "themes": {
+    "light": [
+      {
+        "label": "Body text on page",
+        "selector": "h1",
+        "fg": "rgb(22, 29, 27)",
+        "bg": "rgb(245, 250, 248)",
+        "ratio": 16.25
+      },
+      {
+        "label": "Secondary text on page",
+        "selector": ".muted",
+        "fg": "rgb(87, 107, 100)",
+        "bg": "rgb(238, 246, 244)",
+        "ratio": 5.18
+      },
+      {
+        "label": "Link on panel",
+        "selector": "table a",
+        "fg": "rgb(11, 122, 87)",
+        "bg": "rgb(255, 255, 255)",
+        "ratio": 5.34
+      },
+      {
+        "label": "Button label on primary",
+        "selector": ".btn-primary",
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(11, 122, 87)",
+        "ratio": 5.34
+      },
+      {
+        "label": "Up badge",
+        "selector": ".badge-up",
+        "fg": "rgb(19, 93, 59)",
+        "bg": "rgb(224, 245, 235)",
+        "ratio": 6.94
+      },
+      {
+        "label": "Down badge",
+        "selector": ".badge-down",
+        "fg": "rgb(167, 27, 27)",
+        "bg": "rgb(252, 232, 232)",
+        "ratio": 6.34
+      },
+      {
+        "label": "Degraded badge",
+        "selector": ".badge-degraded",
+        "fg": "rgb(144, 77, 9)",
+        "bg": "rgb(253, 240, 216)",
+        "ratio": 5.73
+      },
+      {
+        "label": "Paused badge",
+        "selector": ".badge-paused",
+        "fg": "rgb(75, 79, 88)",
+        "bg": "rgb(236, 237, 239)",
+        "ratio": 7.01
+      },
+      {
+        "label": "Pending badge",
+        "selector": ".badge-pending",
+        "fg": "rgb(35, 78, 139)",
+        "bg": "rgb(231, 238, 249)",
+        "ratio": 7.1
+      },
+      {
+        "label": "Maintenance badge",
+        "selector": ".badge-maintenance",
+        "fg": "rgb(84, 48, 145)",
+        "bg": "rgb(241, 236, 249)",
+        "ratio": 8.2
+      },
+      {
+        "label": "Alert text on alert background",
+        "selector": ".alert",
+        "error": "not on screen"
+      }
+    ],
+    "dark": [
+      {
+        "label": "Body text on page",
+        "selector": "h1",
+        "fg": "rgb(241, 243, 243)",
+        "bg": "rgb(14, 16, 16)",
+        "ratio": 17.14
+      },
+      {
+        "label": "Secondary text on page",
+        "selector": ".muted",
+        "fg": "rgb(158, 169, 165)",
+        "bg": "rgb(14, 16, 16)",
+        "ratio": 7.88
+      },
+      {
+        "label": "Link on panel",
+        "selector": "table a",
+        "fg": "rgb(58, 238, 178)",
+        "bg": "rgb(22, 24, 23)",
+        "ratio": 11.94
+      },
+      {
+        "label": "Button label on primary",
+        "selector": ".btn-primary",
+        "fg": "rgb(19, 22, 21)",
+        "bg": "rgb(241, 243, 243)",
+        "ratio": 16.35
+      },
+      {
+        "label": "Up badge",
+        "selector": ".badge-up",
+        "fg": "rgb(120, 227, 177)",
+        "bg": "rgb(18, 43, 31)",
+        "ratio": 9.65
+      },
+      {
+        "label": "Down badge",
+        "selector": ".badge-down",
+        "fg": "rgb(245, 142, 142)",
+        "bg": "rgb(46, 20, 20)",
+        "ratio": 7.45
+      },
+      {
+        "label": "Degraded badge",
+        "selector": ".badge-degraded",
+        "fg": "rgb(250, 199, 97)",
+        "bg": "rgb(39, 31, 17)",
+        "ratio": 10.39
+      },
+      {
+        "label": "Paused badge",
+        "selector": ".badge-paused",
+        "fg": "rgb(181, 186, 197)",
+        "bg": "rgb(32, 35, 39)",
+        "ratio": 8.11
+      },
+      {
+        "label": "Pending badge",
+        "selector": ".badge-pending",
+        "fg": "rgb(152, 191, 246)",
+        "bg": "rgb(21, 33, 50)",
+        "ratio": 8.58
+      },
+      {
+        "label": "Maintenance badge",
+        "selector": ".badge-maintenance",
+        "fg": "rgb(206, 183, 245)",
+        "bg": "rgb(37, 27, 55)",
+        "ratio": 9.08
+      },
+      {
+        "label": "Alert text on alert background",
+        "selector": ".alert",
+        "error": "not on screen"
+      }
+    ]
+  }
+}

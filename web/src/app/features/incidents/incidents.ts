@@ -23,12 +23,7 @@ import { LiveService } from '../../core/live/live.service';
       <h1>Incidents</h1>
       <div class="actions">
         <label class="sr-only" for="incident-state">Show</label>
-        <select
-          id="incident-state"
-          [(ngModel)]="state"
-          (ngModelChange)="load()"
-          style="max-width: 200px"
-        >
+        <select id="incident-state" [(ngModel)]="state" (ngModelChange)="load()" class="max-w-sm">
           <option value="ALL">All incidents</option>
           <option value="OPEN">Open only</option>
           <option value="RESOLVED">Resolved only</option>
