@@ -1,29 +1,39 @@
 // Dev-only seed for the design pass. It creates realistic data through the Pulse API and keeps a
-// small target server running, so monitors show real UP, DOWN, latency and recovery states.
+// small target server running, so monitors show real UP, DOWN, DEGRADED, PAUSED, late heartbeat and
+// recovery states.
 //
-//   npm run seed            (leave it running while you look at the app, Ctrl+C stops it)
+//   npm run seed                  leave it running while you look at the app, Ctrl+C stops it
+//   npm run seed -- --worst-case  also adds very long names, a 2,000 character error and a folder of 40
 //
 // It only talks to localhost. It signs in as its own seed user, deletes that user's data, and creates
 // it again. Re-running it is safe. Deleting the seed user itself needs SQL, because the API has no
 // account deletion yet, so the seed user stays and its data is replaced.
+//
+// The timeline takes about nine minutes. The flaky upstream goes down and up three times, which leaves
+// three resolved incidents. Admin panel stays down, and Dyndns sync never sends its heartbeat, so two
+// incidents stay open. Every state the overview shows is on screen once the timeline has run.
 
 import http from 'node:http';
 import https from 'node:https';
 import { execSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const BASE = process.env.PULSE_SEED_BASE ?? 'http://127.0.0.1:8081';
 const ORIGIN = process.env.PULSE_SEED_ORIGIN ?? 'http://localhost:8080';
+const WORST_CASE = process.argv.includes('--worst-case');
 // Targets use 127.0.0.2, not 127.0.0.1. The database address is refused as a monitor target, and the dev
 // database is on 127.0.0.1, so monitors on that address would all be refused.
 const TARGET_HOST = '127.0.0.2';
 const TARGET_PORT = 9100;
+const TCP_OPEN_PORT = 9101;
 const TLS_PORT = 9443;
 const USER = 'seed-design';
 // Dev-only password for a dev-only account on localhost. It is not a secret in any other sense.
 const PASSWORD = 'seed-design-password-2026';
+// Dev-only recipient for the seeded email channel. The domain is reserved for testing and never receives mail.
+const EMAIL_RECIPIENT = 'ops@pulse.test';
 
 const host = new URL(BASE).hostname;
 if (!['127.0.0.1', 'localhost'].includes(host)) {
@@ -34,7 +44,8 @@ if (!['127.0.0.1', 'localhost'].includes(host)) {
 // ---- target server -------------------------------------------------------------------------------
 
 // Each route reads its state from `mode`, which the timeline below changes while the script runs.
-const mode = { flaky: 'up', heavy: 'up' };
+const mode = { flaky: 'up' };
+const longBody = 'request failed while rendering checkout, trace segment 4c91. '.repeat(40).slice(0, 2000);
 const targets = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/flaky') {
@@ -52,6 +63,10 @@ const targets = http.createServer((req, res) => {
     res.writeHead(500, { 'content-type': 'text/html' });
     return res.end('<html><body>Internal error while rendering checkout, request id 7f3a</body></html>');
   }
+  if (url.pathname === '/huge') {
+    res.writeHead(500, { 'content-type': 'text/plain' });
+    return res.end(longBody);
+  }
   if (url.pathname === '/json') {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ status: 'pass', uptime: 98211, build: { sha: 'a1b2c3' } }));
@@ -64,7 +79,8 @@ const targets = http.createServer((req, res) => {
 const tcpOpen = http.createServer((_req, res) => res.end('ok'));
 
 // Self-signed TLS certificate generated for this run. It is not trusted, so the TLS monitor shows the
-// untrusted certificate reason, which is what the checker reports for an unknown CA.
+// untrusted certificate reason, which is what the checker reports for an unknown CA. It expires in five
+// days, which is the "expires soon" case the overview has to show.
 function makeCert() {
   const dir = mkdtempSync(join(tmpdir(), 'pulse-seed-'));
   const key = join(dir, 'key.pem');
@@ -163,6 +179,9 @@ const folderSpecs = [
   { key: 'home', name: 'Homelab' },
   { key: 'edge', name: 'Edge' },
 ];
+if (WORST_CASE) {
+  folderSpecs.push({ key: 'bulk', name: 'Bulk ingest workers' });
+}
 
 const httpMonitor = (name, path, extra = {}) => ({
   name,
@@ -184,29 +203,75 @@ const httpMonitor = (name, path, extra = {}) => ({
   tags: [],
 });
 
+const tcpMonitor = (name, port, folderId, tags = []) => ({
+  name,
+  type: 'TCP',
+  folderId,
+  schedule: { type: 'INTERVAL', intervalSeconds: 30 },
+  timeoutMs: 3000,
+  failureThreshold: 2,
+  recoveryThreshold: 1,
+  tcp: { host: TARGET_HOST, port },
+  tags,
+});
+
+const heartbeat = (name, folderId, graceSeconds, tags = []) => ({
+  name,
+  type: 'HEARTBEAT',
+  folderId,
+  schedule: { type: 'INTERVAL', intervalSeconds: 60 },
+  timeoutMs: 5000,
+  failureThreshold: 1,
+  recoveryThreshold: 1,
+  heartbeat: { mode: 'PUSH', graceSeconds },
+  tags,
+});
+
 function monitorSpecs(folders) {
   const f = (k) => folders[k];
-  return [
+  const specs = [
+    // Production: 8 monitors.
     { ...httpMonitor('Checkout API', '/json', { assertions: { jsonPath: '$.status', jsonExpected: 'pass' } }), folderId: f('prod') },
     { ...httpMonitor('Storefront', '/ok'), folderId: f('prod') },
     { ...httpMonitor('Search latency', '/slow', { assertions: { maxResponseMs: 1000 } }), folderId: f('prod'), notifyDegraded: true },
     { ...httpMonitor('Admin panel', '/fail'), folderId: f('prod'), schedule: { type: 'INTERVAL', intervalSeconds: 60 } },
     { ...httpMonitor('Payments webhook', '/ok', { method: 'POST', expectedStatus: '200-299,301', body: '{"ping":true}', bodyContentType: 'application/json' }), folderId: f('prod') },
     { ...httpMonitor('Partner feed', '/json', { auth: { type: 'BEARER', secret: 'seed-token-not-real' } }), folderId: f('prod') },
+    { ...httpMonitor('Orders API', '/json'), folderId: f('prod') },
+    { ...httpMonitor('Catalog API', '/ok'), folderId: f('prod') },
+    // Databases, nested under Production: 4 monitors. Cache health is paused.
     { ...httpMonitor('Cache health', '/ok'), folderId: f('db'), tags: ['redis'] },
-    { name: 'Postgres primary', type: 'TCP', folderId: f('db'), schedule: { type: 'INTERVAL', intervalSeconds: 30 }, timeoutMs: 3000, failureThreshold: 2, recoveryThreshold: 1, tcp: { host: TARGET_HOST, port: TCP_OPEN_PORT }, tags: ['postgres'] },
-    { name: 'Replica (closed port)', type: 'TCP', folderId: f('db'), schedule: { type: 'INTERVAL', intervalSeconds: 30 }, timeoutMs: 3000, failureThreshold: 2, recoveryThreshold: 1, tcp: { host: TARGET_HOST, port: 9999 }, tags: ['postgres'] },
-    { name: 'Legacy TLS', type: 'TLS', folderId: f('edge'), schedule: { type: 'INTERVAL', intervalSeconds: 300 }, timeoutMs: 5000, failureThreshold: 2, recoveryThreshold: 1, tls: { host: TARGET_HOST, port: TLS_PORT, sni: 'legacy.homelab.test' }, tlsAlerts: { enabled: true, days: [30, 14, 7, 1] } },
-    { name: 'Backup job', type: 'HEARTBEAT', folderId: f('home'), schedule: { type: 'INTERVAL', intervalSeconds: 60 }, timeoutMs: 5000, failureThreshold: 1, recoveryThreshold: 1, heartbeat: { mode: 'PUSH', graceSeconds: 120 }, tags: ['nightly'] },
-    { name: 'Dyndns sync', type: 'HEARTBEAT', folderId: f('home'), schedule: { type: 'INTERVAL', intervalSeconds: 60 }, timeoutMs: 5000, failureThreshold: 1, recoveryThreshold: 1, heartbeat: { mode: 'PUSH', graceSeconds: 60 } },
-    { name: 'Proxmox node', type: 'HTTP', folderId: f('home'), schedule: { type: 'INTERVAL', intervalSeconds: 60 }, timeoutMs: 5000, failureThreshold: 2, recoveryThreshold: 1, http: { method: 'GET', url: base + '/ok', expectedStatus: '200-299', followRedirects: true, maxRedirects: 5, headers: [] } },
+    tcpMonitor('Postgres primary', TCP_OPEN_PORT, f('db'), ['postgres']),
+    tcpMonitor('Replica (closed port)', 9999, f('db'), ['postgres']),
+    tcpMonitor('Analytics DB', TCP_OPEN_PORT, f('db'), ['warehouse']),
+    // Edge: 6 monitors. The TLS monitor is the expiring certificate.
+    { name: 'Legacy TLS', type: 'TLS', folderId: f('edge'), schedule: { type: 'INTERVAL', intervalSeconds: 300 }, timeoutMs: 5000, failureThreshold: 2, recoveryThreshold: 1, tls: { host: TARGET_HOST, port: TLS_PORT, sni: 'legacy.homelab.test' }, tlsAlerts: { enabled: true, days: [30, 14, 7, 1] }, tags: [] },
     { ...httpMonitor('Flaky upstream', '/flaky'), folderId: f('edge'), recoveryThreshold: 1 },
     { ...httpMonitor('Edge gateway', '/ok'), folderId: f('edge') },
+    { ...httpMonitor('CDN origin', '/ok'), folderId: f('edge') },
+    { ...httpMonitor('Status page', '/ok'), folderId: f('edge') },
+    tcpMonitor('Mail relay', TCP_OPEN_PORT, f('edge'), ['smtp']),
+    // Homelab: 7 monitors. Dyndns sync never sends its heartbeat, so it is the late push. The maintenance
+    // window covers this folder, so its monitors show the maintenance state.
+    heartbeat('Backup job', f('home'), 120, ['nightly']),
+    heartbeat('Dyndns sync', f('home'), 60),
+    heartbeat('Inventory worker', f('home'), 120),
+    heartbeat('NAS snapshots', f('home'), 300, ['nightly']),
+    { ...httpMonitor('Proxmox node', '/ok'), folderId: f('home') },
+    { ...httpMonitor('Grafana', '/ok'), folderId: f('home') },
+    tcpMonitor('Pi-hole (closed port)', 9998, f('home'), ['dns']),
   ];
+  if (WORST_CASE) {
+    specs.push({
+      ...httpMonitor('Legacy billing reconciliation job that runs every night and writes its report to the shared finance bucket for audit review', '/huge'),
+      folderId: f('edge'),
+    });
+    for (let i = 1; i <= 40; i++) {
+      specs.push({ ...httpMonitor(`Bulk worker ${String(i).padStart(2, '0')}`, '/ok'), folderId: f('bulk') });
+    }
+  }
+  return specs;
 }
-
-// Fixed port for the open TCP check, bound by this script.
-const TCP_OPEN_PORT = 9101;
 
 async function createFolders() {
   const ids = {};
@@ -245,6 +310,7 @@ async function createMonitors(folders) {
 
 async function seedChannels() {
   await api('POST', '/api/v1/channels', { name: 'Ops Telegram', type: 'TELEGRAM', enabled: true, botToken: '000000000:seed-not-a-real-token', chatId: '123456' });
+  await api('POST', '/api/v1/channels', { name: 'Ops email', type: 'EMAIL', enabled: true, recipients: [EMAIL_RECIPIENT] });
 }
 
 async function seedWindow(folders) {
@@ -260,24 +326,31 @@ async function seedWindow(folders) {
 // ---- timeline ------------------------------------------------------------------------------------
 
 function runTimeline() {
-  // The flaky upstream goes down, comes back, and goes down again. That leaves one resolved incident and
-  // one open incident in the history, and the Admin panel and the Dyndns heartbeat stay failing.
+  // Down, up, down, up, down, up. Each pair is one resolved incident, and the flaky upstream ends up.
   const steps = [
-    [0, () => (mode.flaky = 'down')],
-    [150_000, () => (mode.flaky = 'up')],
-    [330_000, () => (mode.flaky = 'down')],
+    [0, 'down'],
+    [90_000, 'up'],
+    [180_000, 'down'],
+    [270_000, 'up'],
+    [360_000, 'down'],
+    [450_000, 'up'],
   ];
-  for (const [at, fn] of steps) setTimeout(fn, at).unref();
+  for (const [at, state] of steps) setTimeout(() => (mode.flaky = state), at).unref();
 }
 
-async function pingHeartbeats(monitors) {
-  for (const m of monitors.filter((m) => m.type === 'HEARTBEAT')) {
+// Heartbeats that should stay green get a ping on a steady cadence. Dyndns sync is left out on purpose.
+const PINGED_HEARTBEATS = ['Backup job', 'Inventory worker', 'NAS snapshots'];
+async function startHeartbeats(monitors) {
+  const urls = [];
+  for (const m of monitors.filter((m) => PINGED_HEARTBEATS.includes(m.name))) {
     const detail = await api('GET', `/api/v1/monitors/${m.id}`);
-    const push = detail?.heartbeat?.pushUrl;
-    if (m.name === 'Backup job' && push) {
-      await fetch(push, { method: 'POST', body: 'backup finished, 14 GB' }).catch(() => {});
-    }
+    if (detail?.heartbeat?.pushUrl) urls.push(detail.heartbeat.pushUrl);
   }
+  const ping = () => {
+    for (const url of urls) fetch(url, { method: 'POST', body: 'finished' }).catch(() => {});
+  };
+  ping();
+  setInterval(ping, 45_000).unref();
 }
 
 // ---- main ----------------------------------------------------------------------------------------
@@ -295,17 +368,17 @@ async function main() {
   const monitors = await createMonitors(folders);
   await seedChannels();
   await seedWindow(folders);
-  // Pause one monitor so the PAUSED state appears in the list.
-  const search = monitors.find((m) => m.name === 'Search latency');
-  if (search) await api('POST', `/api/v1/monitors/${search.id}/pause`);
-  await pingHeartbeats(monitors);
+  // Pause one monitor so the PAUSED state appears in the list. Search latency stays on, so it shows DEGRADED.
+  const paused = monitors.find((m) => m.name === 'Cache health');
+  if (paused) await api('POST', `/api/v1/monitors/${paused.id}/pause`);
+  await startHeartbeats(monitors);
   runTimeline();
 
-  console.log(`Seeded ${monitors.length} monitors in ${Object.keys(folders).length} folders.`);
+  console.log(`Seeded ${monitors.length} monitors in ${Object.keys(folders).length} folders${WORST_CASE ? ' (worst case)' : ''}.`);
   console.log(`Targets run on ${TARGET_HOST}:9100 (HTTP), :9101 (TCP open), :9443 (TLS, untrusted). Ctrl+C to stop.`);
 }
 
 main().catch((err) => {
-  console.error(err.message);
+  console.error(err.message, err.cause ? String(err.cause.code ?? err.cause.message ?? err.cause) : "");
   process.exit(1);
 });
