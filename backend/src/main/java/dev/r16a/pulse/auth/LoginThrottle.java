@@ -84,7 +84,7 @@ public class LoginThrottle {
                         """)
                 .param("failures", failures)
                 .param("start", dev.r16a.pulse.common.db.Sql.ts(start), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
-                .param("locked", lockedUntil, java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("locked", dev.r16a.pulse.common.db.Sql.ts(lockedUntil), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("key", key)
                 .update();
     }

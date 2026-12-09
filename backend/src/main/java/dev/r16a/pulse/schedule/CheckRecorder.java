@@ -170,7 +170,7 @@ public class CheckRecorder {
                 .param("assertion", o.failedAssertion())
                 .param("error", o.error())
                 .param("snippet", snippet)
-                .param("expires", o.tlsExpiresAt(), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("expires", dev.r16a.pulse.common.db.Sql.ts(o.tlsExpiresAt()), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("fp", o.tlsFingerprint())
                 .update();
     }

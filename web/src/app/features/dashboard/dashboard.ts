@@ -12,7 +12,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map, Subscription } from 'rxjs';
 
@@ -22,17 +22,21 @@ import {
   FolderGroup,
   MonitorRow,
   MonitorType,
+  Counts,
   Overview,
 } from '../../core/api/models';
 import { ago, percent } from '../../core/format/format';
-import { LiveService } from '../../core/live/live.service';
+import { LiveService, MonitorChange } from '../../core/live/live.service';
 import { badgeClass, label, rank } from '../directions/shared';
 import { HourStrip } from '../../shared/hour-strip';
 import { MenuItem, RowMenu } from '../../shared/ui/row-menu';
 import { Sparkline } from '../../shared/ui/sparkline';
 
 /** Upper bound on how often a burst of live events reloads the overview. */
-const LIVE_RELOAD_MS = 2000;
+const LIVE_RELOAD_MS = 1000;
+
+/** Sparklines and hour strips change with every check, so they refresh at most this often while monitors change. */
+const SERIES_REFRESH_MS = 30_000;
 
 type StateFilter = 'ALL' | 'DOWN' | 'DEGRADED' | 'PENDING' | 'UP' | 'PAUSED';
 type TypeFilter = 'ALL' | MonitorType;
@@ -743,6 +747,7 @@ export class DashboardPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly searchRef = viewChild<ElementRef<HTMLInputElement>>('search');
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private seriesTimer: ReturnType<typeof setTimeout> | null = null;
   private loading: Subscription | null = null;
   private reloadAgain = false;
 
@@ -882,10 +887,15 @@ export class DashboardPage {
   constructor() {
     effect(() => {
       const event = this.live.last();
-      if (event) untracked(() => this.scheduleLoad());
+      // Monitor changes are patched in place below. Incidents and resyncs still reload the page.
+      if (event && event.kind !== 'monitor') untracked(() => this.scheduleLoad());
     });
+    this.live.monitorChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((change) => this.applyMonitorChange(change));
     this.destroyRef.onDestroy(() => {
       if (this.reloadTimer) clearTimeout(this.reloadTimer);
+      if (this.seriesTimer) clearTimeout(this.seriesTimer);
       this.loading?.unsubscribe();
     });
     this.load();
@@ -921,6 +931,65 @@ export class DashboardPage {
       this.reloadTimer = null;
       this.load();
     }, LIVE_RELOAD_MS);
+  }
+
+  /**
+   * Patches one row, the counts and any folder whose worst state changed, without a request. A row that is
+   * not on the page falls back to a reload. Sparklines and hour strips follow on a slower, coalesced reload.
+   */
+  private applyMonitorChange(c: MonitorChange): void {
+    const o = this.overview();
+    if (!o) return;
+    const own = o.folders.find((f) => f.monitors.some((m) => m.id === c.id));
+    const known = own !== undefined || o.unfiled.some((m) => m.id === c.id);
+    if (!known) {
+      this.scheduleLoad();
+      return;
+    }
+    const from = [...o.unfiled, ...o.folders.flatMap((f) => f.monitors)].find(
+      (m) => m.id === c.id,
+    )!.state;
+    const patchRow = (m: MonitorRow): MonitorRow =>
+      m.id === c.id
+        ? {
+            ...m,
+            state: c.state,
+            lastLatencyMs: c.latencyMs,
+            lastCheckedAt: c.checkedAt,
+            stateSince: from === c.state ? m.stateSince : c.checkedAt,
+          }
+        : m;
+    const folders = o.folders.map((f) => ({ ...f, monitors: f.monitors.map(patchRow) }));
+    // A folder shows the worst state anywhere below it, so the folder and each ancestor are recomputed,
+    // deepest first, from their own rows and the statuses of the folders below them.
+    if (own && from !== c.state) {
+      const ancestors = folders
+        .filter((f) => own.path === f.path || own.path.startsWith(f.path + ' / '))
+        .sort((a, b) => b.path.length - a.path.length);
+      for (const f of ancestors) {
+        const below = folders.filter((g) => g.path.startsWith(f.path + ' / '));
+        const states = [...f.monitors.map((m) => m.state), ...below.map((g) => g.status)];
+        f.status = states.reduce<DisplayState>(
+          (worst, s) => (rank(s) < rank(worst) ? s : worst),
+          'UP',
+        );
+      }
+    }
+    const counts = { ...o.counts };
+    if (from !== c.state) {
+      counts[from.toLowerCase() as keyof Counts] -= 1;
+      counts[c.state.toLowerCase() as keyof Counts] += 1;
+    }
+    this.overview.set({ ...o, counts, folders, unfiled: o.unfiled.map(patchRow) });
+    this.scheduleSeriesRefresh();
+  }
+
+  private scheduleSeriesRefresh(): void {
+    if (this.seriesTimer) return;
+    this.seriesTimer = setTimeout(() => {
+      this.seriesTimer = null;
+      this.load();
+    }, SERIES_REFRESH_MS);
   }
 
   protected setQuery(value: string): void {

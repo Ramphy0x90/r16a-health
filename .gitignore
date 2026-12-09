@@ -10,7 +10,7 @@ out-tsc/
 .env.*
 !.env.example
 **/secret.yaml
-.claude/settings.local.json
+.claude
 .impeccable/config.local.json
 
 # Editors and OS files

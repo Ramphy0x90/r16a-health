@@ -529,6 +529,7 @@ export class App {
   });
 
   protected readonly pageTitle = signal('Overview');
+  private shellReloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => {
@@ -542,7 +543,9 @@ export class App {
     });
     effect(() => {
       const event = this.live.last();
-      if (event && this.session.authenticated()) this.reloadShell();
+      // The shell shows open incidents and the folder tree. A monitor check changes neither, so it does not reload.
+      if (event && event.kind !== 'monitor' && this.session.authenticated())
+        this.scheduleShellReload();
     });
     this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
@@ -635,6 +638,15 @@ export class App {
 
   protected reloadShell(): void {
     this.api.get<Overview>('/dashboard/overview').subscribe((o) => this.overview.set(o));
+  }
+
+  /** A burst of incident or resync events reloads the shell at most once a second. */
+  private scheduleShellReload(): void {
+    if (this.shellReloadTimer) return;
+    this.shellReloadTimer = setTimeout(() => {
+      this.shellReloadTimer = null;
+      this.reloadShell();
+    }, 1000);
   }
 
   /** Escape closes the drawer or the user menu. `[` collapses the rail. Neither fires while typing. */

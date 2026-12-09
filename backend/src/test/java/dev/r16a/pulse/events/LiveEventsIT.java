@@ -1,10 +1,10 @@
 package dev.r16a.pulse.events;
 
+import dev.r16a.pulse.IntegrationTestBase;
+
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -37,14 +37,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * state. The live client must get the event, the closed client must leave the registry, and the check
  * must be recorded without an error in the log.
  *
- * Needs PULSE_TEST_DATABASE_URL, as ServerFlowsIT does. Without it the class is skipped.
+ * Runs against the Testcontainers PostgreSQL that IntegrationTestBase starts.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@EnabledIfEnvironmentVariable(named = "PULSE_TEST_DATABASE_URL", matches = ".+")
 @ExtendWith(OutputCaptureExtension.class)
-class LiveEventsIT {
+class LiveEventsIT extends IntegrationTestBase {
 
-    private static final Pattern USER_ID = Pattern.compile("\"user\":\\{\"id\":\"([0-9a-f-]{36})\"");
+    /** The register response carries the new account's id at the top level, next to its username. */
+    private static final Pattern USER_ID = Pattern.compile("\"id\":\"([0-9a-f-]{36})\"");
     private static final Pattern PING_PATH = Pattern.compile("/api/v1/hb/([^\"/]+)");
 
     @LocalServerPort
@@ -79,7 +78,8 @@ class LiveEventsIT {
                 : HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8);
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base() + path))
                 .method(method, body)
-                .header("Content-Type", "application/json");
+                .header("Content-Type", "application/json")
+                .header("Origin", "http://localhost:8081");
         if (!method.equals("GET")) {
             builder.header("X-XSRF-TOKEN", csrf(cookies));
         }

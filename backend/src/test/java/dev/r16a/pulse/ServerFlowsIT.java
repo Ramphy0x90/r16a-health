@@ -1,8 +1,8 @@
 package dev.r16a.pulse;
 
+import dev.r16a.pulse.IntegrationTestBase;
+
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 import java.net.CookieManager;
@@ -19,13 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * End to end checks against a running database. The database is provided through
- * PULSE_TEST_DATABASE_URL, and the other PULSE_* settings come from the environment, as in CI. Without
- * that variable the class is skipped, so a plain mvn verify needs no database.
+ * End to end checks against a real PostgreSQL started by IntegrationTestBase.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@EnabledIfEnvironmentVariable(named = "PULSE_TEST_DATABASE_URL", matches = ".+")
-class ServerFlowsIT {
+class ServerFlowsIT extends IntegrationTestBase {
 
     @LocalServerPort
     private int port;
@@ -55,7 +51,8 @@ class ServerFlowsIT {
                 : HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8);
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base() + path))
                 .method(method, body)
-                .header("Content-Type", "application/json");
+                .header("Content-Type", "application/json")
+                .header("Origin", "http://localhost:8081");
         if (!method.equals("GET")) {
             builder.header("X-XSRF-TOKEN", csrf(cookies));
         }

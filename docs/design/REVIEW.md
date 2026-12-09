@@ -2,6 +2,12 @@
 
 ## Where this stopped, and the next step (latest first)
 
+- **Live overview requests (D34), measured on the seed, 60 to 90 second windows, one signed-in tab:**
+  - Before: 20.7 overview requests per minute (31 in 90 s). Each monitor check reloaded the shell and the overview.
+  - After: 1 request in 60 s, against 60 monitor events in the same window. Only the 30 second series refresh remains.
+  - Measured with 66 monitors. The brief asked for 25, and this seed has no way to set the count. Expect the same
+    shape with fewer rows, but the number is not measured at 25.
+  - Backend: `ClientDisconnectIT` is written and compiles. It has not run, because this environment has no database.
 - **Stopped after:** pre-Phase-2 fixes and the Phase 2 direction choice. Commits: `ecc5a2d design: pre-phase 2 fixes`, `4d5c84d design: phase 2 direction chosen (ledger)`.
 - **Done since the last update:**
   - `/impeccable doctor`: one finding, `product-schema-legacy` (route). Its fix is `init`, an interview, so it is not run. Needs you.

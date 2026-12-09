@@ -307,3 +307,26 @@ client that went away could break a check.
 **Consequences.** A failed live update is logged at warn and never rolls back or fails a check. The integration test
 (`LiveEventsIT`) needs `PULSE_TEST_DATABASE_URL`, like `ServerFlowsIT`. It has not been run in this environment, which
 has no database. The unit test (`EventBroadcasterTest`) runs in every build.
+
+## D34. Overview live updates: patch rows, coalesce reloads, quiet client disconnects
+
+**Context.** The shell and the overview reloaded `/dashboard/overview` on every live event. With the seed (66
+monitors, about 1 check per monitor per minute) that was about 21 overview requests a minute, each taking up to
+3.4 seconds and about 76 KB. A client that left mid-response also logged an ERROR with a stack trace.
+
+**Decision.**
+- A monitor change carries its id, state, latency and check time. The overview patches that row, the state counts,
+  and any folder whose worst state changed. No request is made. The folder rule is the backend's: the worst state
+  anywhere below the folder.
+- A monitor the page does not hold falls back to a reload.
+- Sparklines and hour strips refresh at most every 30 seconds while monitors change, because they change with every
+  check and the patch does not carry them.
+- Incident and resync events reload the overview, at most once a second. The shell reloads on the same events.
+  It does not reload on monitor checks, because it shows only open incidents and the folder tree.
+- Client disconnects (`AsyncRequestNotUsableException`, `ClientAbortException`, and I/O errors whose cause chain
+  reports a broken pipe, reset or abort) are handled in one place. They log at DEBUG without a stack trace and write
+  no body.
+
+**Consequences.** The live service now carries a payload for monitor changes. This is the one exception to the rule
+that a live event says only that something changed. Its fields are an id, a state, a latency and a time, with no
+secret. The web conventions say so. `ClientDisconnectIT` needs `PULSE_TEST_DATABASE_URL` and has not run here.

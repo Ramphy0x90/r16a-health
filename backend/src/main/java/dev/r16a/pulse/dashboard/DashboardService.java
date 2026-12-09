@@ -248,8 +248,8 @@ public class DashboardService {
                 .param("user", userId)
                 .param("filter", filter)
                 .param("folder", folderId)
-                .param("from", from, java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
-                .param("to", to, java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("from", dev.r16a.pulse.common.db.Sql.ts(from), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("to", dev.r16a.pulse.common.db.Sql.ts(to), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .query((rs, n) -> {
                     Instant opened = rs.getTimestamp("opened_at").toInstant();
                     Instant resolved = rs.getTimestamp("resolved_at") == null ? null : rs.getTimestamp("resolved_at").toInstant();
